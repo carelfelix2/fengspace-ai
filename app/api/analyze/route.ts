@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readFile } from "fs/promises";
 import path from "path";
+import { GoogleGenAI } from "@google/genai";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
@@ -8,7 +9,7 @@ import { prisma } from "@/lib/prisma";
 // Config
 // ---------------------------------------------------------------------------
 export const dynamic = "force-dynamic";
-export const maxDuration = 60; // OpenAI can take a while
+export const maxDuration = 60;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -38,7 +39,7 @@ interface AnalyzeResponse {
 }
 
 // ---------------------------------------------------------------------------
-// Mock result (used when OPENAI_API_KEY is not set)
+// Mock result (used when GEMINI_API_KEY is not set)
 // ---------------------------------------------------------------------------
 
 function generateMockResult(
@@ -77,19 +78,22 @@ function generateMockResult(
 }
 
 // ---------------------------------------------------------------------------
-// OpenAI Vision call
+// Gemini Vision call
 // ---------------------------------------------------------------------------
 
-async function analyzeWithOpenAI(
+async function analyzeWithGemini(
   imageBase64: string,
+  mimeType: string,
   roomType: string,
   compassDirection: string
 ): Promise<AnalyzeResponse> {
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY;
 
   if (!apiKey) {
-    throw new Error("OPENAI_API_KEY is not configured.");
+    throw new Error("GEMINI_API_KEY is not configured.");
   }
+
+  const ai = new GoogleGenAI({ apiKey });
 
   const systemPrompt = `You are a professional Feng Shui consultant with over 20 years of experience.
 
@@ -125,62 +129,86 @@ You MUST respond with valid JSON only (no markdown, no code fences). Use this ex
   "avoidColors": ["<hex color>", ...]
 }`;
 
-  const response = await fetch(
-    "https://api.openai.com/v1/chat/completions",
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: "gpt-4o-mini",
-        messages: [
-          { role: "system", content: systemPrompt },
+  const modelId = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+  console.log("[Gemini Model]", modelId);
+
+  const response = await ai.models.generateContent({
+    model: modelId,
+    contents: [
+      {
+        role: "user",
+        parts: [
           {
-            role: "user",
-            content: [
-              {
-                type: "text",
-                text: `Analyze this ${roomType} facing ${compassDirection} for Feng Shui.`,
-              },
-              {
-                type: "image_url",
-                image_url: {
-                  url: `data:image/jpeg;base64,${imageBase64}`,
-                  detail: "high",
-                },
-              },
-            ],
+            text: `Analyze this ${roomType} facing ${compassDirection} for Feng Shui.`,
+          },
+          {
+            inlineData: {
+              data: imageBase64,
+              mimeType: mimeType,
+            },
           },
         ],
-        max_tokens: 2000,
-        temperature: 0.3,
-      }),
-    }
-  );
+      },
+    ],
+    config: {
+      systemInstruction: {
+        parts: [{ text: systemPrompt }],
+      },
+      responseMimeType: "application/json",
+      maxOutputTokens: 2000,
+      temperature: 0.3,
+    },
+  });
 
-  if (!response.ok) {
-    const errorBody = await response.text();
-    throw new Error(
-      `OpenAI API error (${response.status}): ${errorBody}`
-    );
-  }
-
-  const data = await response.json();
-  const content = data.choices?.[0]?.message?.content;
+  const content = response.text;
 
   if (!content) {
-    throw new Error("OpenAI returned an empty response.");
+    // Fallback to a different model if primary returned empty
+    const fallbackModel = "gemini-2.5-flash";
+    console.log(
+      `[ANALYZE] ${modelId} returned empty, falling back to ${fallbackModel}`
+    );
+    const fallbackResponse = await ai.models.generateContent({
+      model: fallbackModel,
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              text: `Analyze this ${roomType} facing ${compassDirection} for Feng Shui.`,
+            },
+            {
+              inlineData: {
+                data: imageBase64,
+                mimeType: mimeType,
+              },
+            },
+          ],
+        },
+      ],
+      config: {
+        systemInstruction: {
+          parts: [{ text: systemPrompt }],
+        },
+        responseMimeType: "application/json",
+        maxOutputTokens: 2000,
+        temperature: 0.3,
+      },
+    });
+
+    const fallbackContent = fallbackResponse.text;
+    if (!fallbackContent) {
+      throw new Error("Gemini returned an empty response on both models.");
+    }
+
+    const result: AnalyzeResponse = JSON.parse(fallbackContent);
+    if (typeof result.score !== "number") {
+      throw new Error("AI response missing 'score' field.");
+    }
+    return result;
   }
 
-  // Parse the JSON from the response (handle potential markdown fences)
-  let jsonStr = content.trim();
-  if (jsonStr.startsWith("```")) {
-    jsonStr = jsonStr.replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
-  }
-
-  const result: AnalyzeResponse = JSON.parse(jsonStr);
+  const result: AnalyzeResponse = JSON.parse(content);
 
   // Validate required fields
   if (typeof result.score !== "number") {
@@ -219,28 +247,39 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const hasOpenAI = !!process.env.OPENAI_API_KEY;
+    const hasGeminiKey = !!process.env.GEMINI_API_KEY;
 
     let result: AnalyzeResponse;
 
-    if (hasOpenAI) {
+    if (hasGeminiKey) {
       // 3a. Read the local image and convert to base64
       const imagePath = path.join(process.cwd(), "public", body.imageUrl);
       const imageBuffer = await readFile(imagePath);
       const imageBase64 = imageBuffer.toString("base64");
 
-      // 3b. Call OpenAI Vision
-      console.log("[ANALYZE] Calling OpenAI Vision API...");
-      result = await analyzeWithOpenAI(
+      // Determine MIME type from file extension
+      const ext = path.extname(body.imageUrl).toLowerCase();
+      const mimeMap: Record<string, string> = {
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+        ".webp": "image/webp",
+      };
+      const mimeType = mimeMap[ext] || "image/jpeg";
+
+      // 3b. Call Gemini Vision
+      console.log("[ANALYZE] Calling Gemini Vision API...");
+      result = await analyzeWithGemini(
         imageBase64,
+        mimeType,
         body.roomType,
         body.compassDirection
       );
-      console.log("[ANALYZE] OpenAI analysis complete:", result.score);
+      console.log("[ANALYZE] Gemini analysis complete:", result.score);
     } else {
       // 4. No API key — return mock data
       console.log(
-        "[ANALYZE] No OPENAI_API_KEY set. Returning mock result."
+        "[ANALYZE] No GEMINI_API_KEY set. Returning mock result."
       );
       result = generateMockResult(body.roomType, body.compassDirection);
     }
