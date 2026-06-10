@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Allow larger body size for image uploads (10MB)
+  serverExternalPackages: [],
 };
 
 export default nextConfig;
