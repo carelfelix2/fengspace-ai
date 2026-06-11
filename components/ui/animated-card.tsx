@@ -30,7 +30,7 @@ export function AnimatedCard({
       viewport={{ once: true, amount: 0.3 }}
       transition={{
         duration: 0.5,
-        ease: [0.25, 0.46, 0.45, 0.94],
+        ease: "easeOut" as const,
         delay,
       }}
       whileHover={{ y: -4, transition: { duration: 0.2 } }}

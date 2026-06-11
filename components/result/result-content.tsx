@@ -213,7 +213,7 @@ function AnimatedFiveElementsChart({
               borderRadius: "8px",
               fontSize: "13px",
             }}
-            formatter={(value: number) => [`${value}%`, "Dominance"]}
+            formatter={(value) => [`${value}%`, "Dominance"]}
           />
           <Bar
             dataKey="value"

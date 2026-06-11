@@ -77,7 +77,7 @@ function AnimatedNumber({
       initial={{ opacity: 0, y: 10 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true }}
-      transition={{ duration: 0.5, ease: [0.25, 0.46, 0.45, 0.94] }}
+      transition={{ duration: 0.5, ease: "easeOut" as const }}
       className="text-3xl font-bold tracking-tight"
     >
       {value}
@@ -106,7 +106,7 @@ function StatCard({
       initial={{ opacity: 0, y: 24 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true }}
-      transition={{ duration: 0.5, ease: [0.25, 0.46, 0.45, 0.94], delay }}
+      transition={{ duration: 0.5, ease: "easeOut" as const, delay }}
       whileHover={{ y: -6, transition: { duration: 0.2 } }}
     >
       <Card className="border-border/50 shadow-sm transition-shadow duration-300 hover:shadow-lg hover:shadow-primary/5 hover:border-primary/15">
@@ -118,7 +118,7 @@ function StatCard({
             <Icon className="size-4 text-primary" />
           </div>
         </CardHeader>
-        <CardContent className="px-5 pb-5">{children}</CardContent>
+        <CardContent className="px-5">{children}</CardContent>
       </Card>
     </motion.div>
   );
@@ -145,7 +145,7 @@ export function DashboardContent({
       <motion.div
         initial={{ opacity: 0, y: -12 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, ease: [0.25, 0.46, 0.45, 0.94] }}
+        transition={{ duration: 0.5, ease: "easeOut" as const }}
         className="mb-8"
       >
         <p className="text-sm font-medium text-muted-foreground">
@@ -284,7 +284,7 @@ export function DashboardContent({
         initial={{ opacity: 0, y: 24 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true }}
-        transition={{ duration: 0.5, ease: [0.25, 0.46, 0.45, 0.94], delay: 0.15 }}
+        transition={{ duration: 0.5, ease: "easeOut" as const, delay: 0.15 }}
       >
         <Card className="border-border/50 shadow-sm transition-shadow duration-300 hover:shadow-md">
           <CardHeader className="flex flex-row items-center justify-between px-6 pt-6">

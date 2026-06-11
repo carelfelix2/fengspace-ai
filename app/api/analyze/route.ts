@@ -21,6 +21,9 @@ interface AnalyzeRequest {
   roomType: string;
   compassDirection: string;
   aiEngine?: string;
+  latitude?: number;
+  longitude?: number;
+  detectedHeading?: number;
 }
 
 interface AnalyzeResponse {
@@ -89,7 +92,10 @@ async function analyzeWithGemini(
   imageBase64: string,
   mimeType: string,
   roomType: string,
-  compassDirection: string
+  compassDirection: string,
+  latitude?: number,
+  longitude?: number,
+  detectedHeading?: number
 ): Promise<AnalyzeResponse> {
   const apiKey = process.env.GEMINI_API_KEY;
 
@@ -98,6 +104,15 @@ async function analyzeWithGemini(
   }
 
   const ai = new GoogleGenAI({ apiKey });
+
+  // Build location context for the prompt
+  let locationContext = "";
+  if (latitude !== undefined && longitude !== undefined) {
+    locationContext = `\nLocation coordinates: ${latitude}, ${longitude}`;
+  }
+  if (detectedHeading !== undefined) {
+    locationContext += `\nDetected device heading: ${detectedHeading}° (facing direction)`;
+  }
 
   const systemPrompt = `You are a professional Feng Shui consultant with over 20 years of experience.
 
@@ -113,7 +128,7 @@ Analyze the room in the provided image based on these 9 dimensions:
 9. Productivity Area
 
 Room type: ${roomType}
-Compass direction (main entrance faces): ${compassDirection}
+Compass direction (main entrance faces): ${compassDirection}${locationContext}
 
 You MUST respond with valid JSON only (no markdown, no code fences). Use this exact structure:
 {
@@ -230,12 +245,24 @@ async function analyzeWithOpenRouter(
   imageBase64: string,
   mimeType: string,
   roomType: string,
-  compassDirection: string
+  compassDirection: string,
+  latitude?: number,
+  longitude?: number,
+  detectedHeading?: number
 ): Promise<AnalyzeResponse> {
   const apiKey = process.env.OPENROUTER_API_KEY;
 
   if (!apiKey) {
     throw new Error("OPENROUTER_API_KEY is not configured.");
+  }
+
+  // Build location context for the prompt
+  let locationContext = "";
+  if (latitude !== undefined && longitude !== undefined) {
+    locationContext = `\nLocation coordinates: ${latitude}, ${longitude}`;
+  }
+  if (detectedHeading !== undefined) {
+    locationContext += `\nDetected device heading: ${detectedHeading}° (facing direction)`;
   }
 
   const systemPrompt = `You are a professional Feng Shui consultant with over 20 years of experience.
@@ -252,7 +279,7 @@ Analyze the room in the provided image based on these 9 dimensions:
 9. Productivity Area
 
 Room type: ${roomType}
-Compass direction (main entrance faces): ${compassDirection}
+Compass direction (main entrance faces): ${compassDirection}${locationContext}
 
 You MUST respond with valid JSON only (no markdown, no code fences). Use this exact structure:
 {
@@ -376,7 +403,10 @@ async function analyzeWithEngine(
   imageBase64: string,
   mimeType: string,
   roomType: string,
-  compassDirection: string
+  compassDirection: string,
+  latitude?: number,
+  longitude?: number,
+  detectedHeading?: number
 ): Promise<{ result: AnalyzeResponse; usedEngine: string }> {
   switch (engine) {
     case "openrouter": {
@@ -385,7 +415,10 @@ async function analyzeWithEngine(
         imageBase64,
         mimeType,
         roomType,
-        compassDirection
+        compassDirection,
+        latitude,
+        longitude,
+        detectedHeading
       );
       return { result, usedEngine: "openrouter" };
     }
@@ -396,7 +429,10 @@ async function analyzeWithEngine(
         imageBase64,
         mimeType,
         roomType,
-        compassDirection
+        compassDirection,
+        latitude,
+        longitude,
+        detectedHeading
       );
       return { result, usedEngine: "gemini" };
     }
@@ -422,7 +458,10 @@ async function analyzeWithEngine(
             imageBase64,
             mimeType,
             roomType,
-            compassDirection
+            compassDirection,
+            latitude,
+            longitude,
+            detectedHeading
           );
           console.log("[ANALYZE] Auto: OpenRouter succeeded");
           return { result, usedEngine: "openrouter" };
@@ -438,7 +477,10 @@ async function analyzeWithEngine(
             imageBase64,
             mimeType,
             roomType,
-            compassDirection
+            compassDirection,
+            latitude,
+            longitude,
+            detectedHeading
           );
           console.log("[ANALYZE] Auto: Gemini succeeded");
           return { result, usedEngine: "gemini" };
@@ -511,13 +553,16 @@ export async function POST(request: NextRequest) {
       body.imageUrl
     );
 
-    // 6. Run analysis with the selected engine
+    // 6. Run analysis with the selected engine (pass optional GPS/heading)
     const { result, usedEngine } = await analyzeWithEngine(
       requestedEngine,
       imageBase64,
       mimeType,
       body.roomType,
-      body.compassDirection
+      body.compassDirection,
+      body.latitude,
+      body.longitude,
+      body.detectedHeading
     );
 
     console.log(

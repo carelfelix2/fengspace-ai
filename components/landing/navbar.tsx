@@ -80,7 +80,7 @@ export function Navbar() {
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.3, ease: [0.25, 0.46, 0.45, 0.94] }}
+            transition={{ duration: 0.3, ease: "easeOut" as const }}
             className="overflow-hidden border-t border-border/40 md:hidden"
           >
             <nav className="flex flex-col gap-1 px-4 pb-4 pt-2">
