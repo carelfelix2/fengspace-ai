@@ -4,6 +4,7 @@ import path from "path";
 import { GoogleGenAI } from "@google/genai";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { checkUsageLimit } from "@/lib/usage";
 
 // ---------------------------------------------------------------------------
 // Config
@@ -470,7 +471,24 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 2. Parse request body
+    // 2. Check usage limit
+    const usage = await checkUsageLimit(session.user.id);
+    if (!usage.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Monthly analysis limit reached. Please upgrade your plan to continue.",
+          usage: {
+            used: usage.used,
+            limit: usage.limit,
+            plan: usage.plan,
+          },
+        },
+        { status: 403 }
+      );
+    }
+
+    // 3. Parse request body
     const body: AnalyzeRequest = await request.json();
 
     if (!body.imageUrl || !body.roomType || !body.compassDirection) {
@@ -484,16 +502,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 3. Determine engine
+    // 4. Determine engine
     const requestedEngine: AiEngine =
       (body.aiEngine as AiEngine) || "auto";
 
-    // 4. Read image
+    // 5. Read image
     const { base64: imageBase64, mimeType } = await readImageAsBase64(
       body.imageUrl
     );
 
-    // 5. Run analysis with the selected engine
+    // 6. Run analysis with the selected engine
     const { result, usedEngine } = await analyzeWithEngine(
       requestedEngine,
       imageBase64,
@@ -510,7 +528,7 @@ export async function POST(request: NextRequest) {
       ")"
     );
 
-    // 6. Save analysis to database
+    // 7. Save analysis to database
     const analysis = await prisma.analysis.create({
       data: {
         userId: session.user.id,
@@ -525,7 +543,7 @@ export async function POST(request: NextRequest) {
 
     console.log("[ANALYZE] Saved analysis:", analysis.id);
 
-    // 7. Log usage
+    // 8. Log usage
     await prisma.usageLog.create({
       data: {
         userId: session.user.id,

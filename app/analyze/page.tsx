@@ -15,13 +15,23 @@ import {
   AlertCircle,
   CheckCircle2,
   Loader2,
+  Upload,
+  Brain,
+  FileCheck,
 } from "lucide-react";
+import { motion, AnimatePresence } from "motion/react";
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
 type SubmitPhase = "idle" | "uploading" | "analyzing" | "done" | "error";
+
+const steps = [
+  { label: "Upload", icon: Upload, phase: "uploading" as SubmitPhase },
+  { label: "Analyze", icon: Brain, phase: "analyzing" as SubmitPhase },
+  { label: "Complete", icon: FileCheck, phase: "done" as SubmitPhase },
+];
 
 // ---------------------------------------------------------------------------
 // Component
@@ -59,7 +69,6 @@ export default function AnalyzePage() {
     setError(null);
 
     try {
-      // ---- Phase 1: Upload ----
       setPhase("uploading");
 
       const formData = new FormData();
@@ -79,7 +88,6 @@ export default function AnalyzePage() {
       const { imageUrl } = uploadData;
       console.log("[ANALYZE] Image uploaded:", imageUrl);
 
-      // ---- Phase 2: Analyze ----
       setPhase("analyzing");
 
       const analyzeRes = await fetch("/api/analyze", {
@@ -101,7 +109,6 @@ export default function AnalyzePage() {
 
       console.log("[ANALYZE] Analysis complete, ID:", analyzeData.analysisId);
 
-      // ---- Phase 3: Redirect to result page ----
       setPhase("done");
       router.push(`/result/${analyzeData.analysisId}`);
     } catch (err) {
@@ -116,69 +123,87 @@ export default function AnalyzePage() {
   const isFormValid = file && roomType && compassDirection;
   const isBusy = phase === "uploading" || phase === "analyzing";
 
+  const currentStepIndex =
+    phase === "uploading" ? 0 : phase === "analyzing" ? 1 : phase === "done" ? 2 : -1;
+
   // -----------------------------------------------------------------------
   // Render helpers
   // -----------------------------------------------------------------------
 
-  function renderPhaseIndicator() {
+  function renderStepProgress() {
     if (phase === "idle" || phase === "error") return null;
 
     return (
-      <div className="space-y-2">
-        {/* Upload step */}
-        <div className="flex items-center gap-3 rounded-lg border px-4 py-3 text-sm">
-          {phase === "uploading" ? (
-            <Loader2 className="size-4 animate-spin text-primary" />
-          ) : (
-            <CheckCircle2 className="size-4 text-emerald-500" />
-          )}
-          <span
-            className={
-              phase === "uploading"
-                ? "text-foreground"
-                : "text-muted-foreground"
-            }
-          >
-            Uploading image...
-          </span>
-        </div>
+      <motion.div
+        className="space-y-2"
+        initial={{ opacity: 0, height: 0 }}
+        animate={{ opacity: 1, height: "auto" }}
+        exit={{ opacity: 0, height: 0 }}
+        transition={{ duration: 0.3 }}
+      >
+        {steps.map((step, idx) => {
+          const Icon = step.icon;
+          const isActive = currentStepIndex === idx;
+          const isComplete = currentStepIndex > idx;
+          const isPending = currentStepIndex < idx;
 
-        {/* Analyze step */}
-        <div className="flex items-center gap-3 rounded-lg border px-4 py-3 text-sm">
-          {phase === "analyzing" ? (
-            <Loader2 className="size-4 animate-spin text-primary" />
-          ) : phase === "done" ? (
-            <CheckCircle2 className="size-4 text-emerald-500" />
-          ) : (
-            <div className="size-4 rounded-full border-2 border-muted-foreground/30" />
-          )}
-          <span
-            className={
-              phase === "analyzing"
-                ? "text-foreground"
-                : "text-muted-foreground"
-            }
-          >
-            Analyzing Feng Shui...
-          </span>
-        </div>
-
-        {/* Done step */}
-        <div className="flex items-center gap-3 rounded-lg border px-4 py-3 text-sm">
-          {phase === "done" ? (
-            <CheckCircle2 className="size-4 text-emerald-500" />
-          ) : (
-            <div className="size-4 rounded-full border-2 border-muted-foreground/30" />
-          )}
-          <span
-            className={
-              phase === "done" ? "text-foreground" : "text-muted-foreground"
-            }
-          >
-            Analysis complete
-          </span>
-        </div>
-      </div>
+          return (
+            <motion.div
+              key={step.phase}
+              className="flex items-center gap-3 rounded-lg border px-4 py-3 text-sm"
+              animate={{
+                borderColor: isActive
+                  ? "hsl(var(--primary) / 0.5)"
+                  : isComplete
+                    ? "hsl(var(--border))"
+                    : "hsl(var(--border) / 0.5)",
+                backgroundColor: isActive
+                  ? "hsl(var(--primary) / 0.05)"
+                  : "transparent",
+              }}
+              transition={{ duration: 0.3 }}
+            >
+              <motion.div
+                animate={
+                  isActive
+                    ? { rotate: 360 }
+                    : isComplete
+                      ? { scale: [1, 1.2, 1] }
+                      : {}
+                }
+                transition={
+                  isActive
+                    ? { duration: 1.5, repeat: Infinity, ease: "linear" }
+                    : { duration: 0.4 }
+                }
+              >
+                {isActive ? (
+                  <Loader2 className="size-4 animate-spin text-primary" />
+                ) : isComplete ? (
+                  <CheckCircle2 className="size-4 text-emerald-500" />
+                ) : (
+                  <div className="size-4 rounded-full border-2 border-muted-foreground/30" />
+                )}
+              </motion.div>
+              <span
+                className={
+                  isActive
+                    ? "font-medium text-foreground"
+                    : isComplete
+                      ? "text-muted-foreground"
+                      : "text-muted-foreground/50"
+                }
+              >
+                {step.label === "Upload"
+                  ? "Uploading image..."
+                  : step.label === "Analyze"
+                    ? "Analyzing Feng Shui..."
+                    : "Analysis complete"}
+              </span>
+            </motion.div>
+          );
+        })}
+      </motion.div>
     );
   }
 
@@ -189,7 +214,7 @@ export default function AnalyzePage() {
   return (
     <div className="min-h-screen bg-gradient-to-b from-background to-muted/30">
       {/* Top bar */}
-      <header className="border-b border-border/40 bg-background/80 backdrop-blur-xl">
+      <header className="border-b border-border/40 glass">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4 sm:px-6">
           <Link
             href="/"
@@ -209,72 +234,125 @@ export default function AnalyzePage() {
 
       <main className="mx-auto max-w-3xl px-4 py-8 sm:px-6 sm:py-12">
         {/* Page heading */}
-        <div className="mb-8 text-center">
+        <motion.div
+          initial={{ opacity: 0, y: -12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5 }}
+          className="mb-8 text-center"
+        >
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
             Analyze Your Space
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
             Upload a photo, tell us about your room, and let AI do the rest.
           </p>
-        </div>
+        </motion.div>
 
         {/* Form card */}
-        <Card className="border-border/50 shadow-sm">
-          <CardHeader className="px-6 pt-6">
-            <CardTitle>New Analysis</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-6 px-6 pb-6">
-            {/* Upload */}
-            <UploadZone onFileSelect={handleFileSelect} />
+        <motion.div
+          initial={{ opacity: 0, y: 24 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5, delay: 0.1 }}
+        >
+          <Card className="border-border/50 shadow-sm transition-shadow duration-300 hover:shadow-md">
+            <CardHeader className="px-6 pt-6">
+              <CardTitle>New Analysis</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-6 px-6 pb-6">
+              {/* Upload */}
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.4, delay: 0.15 }}
+              >
+                <UploadZone onFileSelect={handleFileSelect} />
+              </motion.div>
 
-            {/* Room Type */}
-            <RoomTypeSelect value={roomType} onChange={setRoomType} />
+              {/* Room Type */}
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.4, delay: 0.2 }}
+              >
+                <RoomTypeSelect value={roomType} onChange={setRoomType} />
+              </motion.div>
 
-            {/* Compass Direction */}
-            <CompassDirectionSelect
-              value={compassDirection}
-              onChange={setCompassDirection}
-            />
+              {/* Compass Direction */}
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.4, delay: 0.25 }}
+              >
+                <CompassDirectionSelect
+                  value={compassDirection}
+                  onChange={setCompassDirection}
+                />
+              </motion.div>
 
-            {/* AI Engine */}
-            <AiEngineSelect value={aiEngine} onChange={setAiEngine} />
+              {/* AI Engine */}
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.4, delay: 0.3 }}
+              >
+                <AiEngineSelect value={aiEngine} onChange={setAiEngine} />
+              </motion.div>
 
-            {/* Phase indicator (uploading / analyzing / done) */}
-            {renderPhaseIndicator()}
+              {/* Phase indicator (uploading / analyzing / done) */}
+              <AnimatePresence>{renderStepProgress()}</AnimatePresence>
 
-            {/* Error */}
-            {error && (
-              <div className="flex items-start gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                <AlertCircle className="mt-0.5 size-4 shrink-0" />
-                {error}
-              </div>
-            )}
+              {/* Error */}
+              <AnimatePresence>
+                {error && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -6, height: 0 }}
+                    animate={{ opacity: 1, y: 0, height: "auto" }}
+                    exit={{ opacity: 0, y: -6, height: 0 }}
+                    className="flex items-start gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                  >
+                    <AlertCircle className="mt-0.5 size-4 shrink-0" />
+                    {error}
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
-            {/* Submit */}
-            <Button
-              onClick={handleSubmit}
-              disabled={!isFormValid || isBusy}
-              className="h-11 w-full text-base"
-            >
-              {isBusy ? (
-                <span className="flex items-center gap-2">
-                  <Loader2 className="size-4 animate-spin" />
-                  {phase === "uploading"
-                    ? "Uploading image..."
-                    : "Analyzing Feng Shui..."}
-                </span>
-              ) : (
-                <span className="flex items-center gap-2">
-                  <Sparkles className="size-4" />
-                  Analyze Space
-                </span>
-              )}
-            </Button>
-          </CardContent>
-        </Card>
+              {/* Submit */}
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.4, delay: 0.35 }}
+              >
+                <Button
+                  onClick={handleSubmit}
+                  disabled={!isFormValid || isBusy}
+                  className="h-11 w-full text-base"
+                >
+                  {isBusy ? (
+                    <span className="flex items-center gap-2">
+                      <Loader2 className="size-4 animate-spin" />
+                      {phase === "uploading"
+                        ? "Uploading image..."
+                        : "Analyzing Feng Shui..."}
+                    </span>
+                  ) : (
+                    <span className="flex items-center gap-2">
+                      <Sparkles className="size-4" />
+                      Analyze Space
+                    </span>
+                  )}
+                </Button>
+              </motion.div>
+            </CardContent>
+          </Card>
+        </motion.div>
 
         {/* Info note */}
-        <p className="mt-4 text-center text-xs text-muted-foreground">
+        <motion.p
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.5, delay: 0.5 }}
+          className="mt-4 text-center text-xs text-muted-foreground"
+        >
           Your photo is processed securely and never shared. By uploading, you
           agree to our{" "}
           <Link
@@ -284,7 +362,7 @@ export default function AnalyzePage() {
             Terms of Service
           </Link>
           .
-        </p>
+        </motion.p>
       </main>
     </div>
   );

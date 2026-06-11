@@ -1,5 +1,8 @@
+"use client";
+
 import Link from "next/link";
 import { Sparkles } from "lucide-react";
+import { motion } from "motion/react";
 
 const footerLinks = [
   {
@@ -36,10 +39,14 @@ export function Footer() {
         <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
           {/* Brand */}
           <div>
-            <Link href="/" className="flex items-center gap-2">
-              <div className="flex size-7 items-center justify-center rounded-lg bg-primary">
+            <Link href="/" className="flex items-center gap-2 group">
+              <motion.div
+                className="flex size-7 items-center justify-center rounded-lg bg-primary"
+                whileHover={{ scale: 1.1, rotate: 5 }}
+                transition={{ type: "spring", stiffness: 300 }}
+              >
                 <Sparkles className="size-3.5 text-primary-foreground" />
-              </div>
+              </motion.div>
               <span className="text-sm font-semibold tracking-tight">
                 FengSpace <span className="text-primary">AI</span>
               </span>
@@ -61,9 +68,10 @@ export function Footer() {
                   <li key={link.label}>
                     <Link
                       href={link.href}
-                      className="text-sm text-muted-foreground transition-colors hover:text-foreground"
+                      className="relative text-sm text-muted-foreground transition-colors hover:text-foreground group"
                     >
                       {link.label}
+                      <span className="absolute -bottom-0.5 left-0 h-px w-0 bg-primary transition-all duration-300 group-hover:w-full" />
                     </Link>
                   </li>
                 ))}

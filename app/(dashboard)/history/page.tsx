@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import {
   Table,
   TableBody,
@@ -22,7 +23,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
+  BarChart3,
 } from "lucide-react";
+import { getCurrentMonthUsage, PLAN_LIMITS } from "@/lib/usage";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -63,7 +66,16 @@ export default async function HistoryPage({
     redirect("/login");
   }
 
-  // 2. Parse search params
+  // 2. Fetch usage info
+  const currentUsage = await getCurrentMonthUsage(session.user.id);
+  const currentLimit = PLAN_LIMITS[(await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { subscriptionPlan: true },
+  }))?.subscriptionPlan ?? "FREE"];
+  const remaining = Math.max(0, currentLimit - currentUsage);
+  const isLimitReached = currentUsage >= currentLimit;
+
+  // 3. Parse search params
   const params = await searchParams;
   const query = params.q?.trim() ?? "";
   const currentPage = Math.max(1, parseInt(params.page ?? "1", 10) || 1);
@@ -110,9 +122,19 @@ export default async function HistoryPage({
           <History className="size-4" />
           <span>Your analysis history</span>
         </div>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
-          History
-        </h1>
+        <div className="mt-1 flex items-center gap-3">
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+            History
+          </h1>
+          <Badge
+            variant={isLimitReached ? "destructive" : "secondary"}
+            className="text-xs"
+          >
+            <BarChart3 className="mr-1 size-3" />
+            {currentUsage} / {currentLimit === 999_999 ? "∞" : currentLimit}{" "}
+            {isLimitReached ? "— limit reached" : "this month"}
+          </Badge>
+        </div>
       </div>
 
       {/* Search */}
