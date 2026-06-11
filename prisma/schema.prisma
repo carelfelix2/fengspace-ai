@@ -80,6 +80,7 @@ model Analysis {
   roomType          String   @map("room_type")
   compassDirection  String   @map("compass_direction")
   imageUrl          String   @map("image_url")
+  aiEngine          String   @default("auto") @map("ai_engine")
   score             Int?
   resultJson        Json?    @map("result_json") @db.JsonB
   createdAt         DateTime @default(now()) @map("created_at")

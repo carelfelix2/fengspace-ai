@@ -20,6 +20,7 @@ import {
   Home,
   Calendar,
   Trophy,
+  Brain,
 } from "lucide-react";
 
 // ---------------------------------------------------------------------------
@@ -195,6 +196,26 @@ export default async function ResultPage({
                     </p>
                     <p className="text-sm font-medium capitalize">
                       {analysis.compassDirection}
+                    </p>
+                  </div>
+                </div>
+
+                <Separator />
+
+                <div className="flex items-center gap-3">
+                  <div className="flex size-9 items-center justify-center rounded-lg bg-primary/10">
+                    <Brain className="size-4 text-primary" />
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">AI Engine</p>
+                    <p className="text-sm font-medium capitalize">
+                      {analysis.aiEngine === "openrouter"
+                        ? "OpenRouter Vision"
+                        : analysis.aiEngine === "gemini"
+                          ? "Gemini Vision"
+                          : analysis.aiEngine === "mock"
+                            ? "Mock Analysis"
+                            : "Auto"}
                     </p>
                   </div>
                 </div>

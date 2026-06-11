@@ -9,7 +9,7 @@ import { prisma } from "@/lib/prisma";
 // Config
 // ---------------------------------------------------------------------------
 export const dynamic = "force-dynamic";
-export const maxDuration = 60; 
+export const maxDuration = 60;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -19,6 +19,7 @@ interface AnalyzeRequest {
   imageUrl: string;
   roomType: string;
   compassDirection: string;
+  aiEngine?: string;
 }
 
 interface AnalyzeResponse {
@@ -38,8 +39,10 @@ interface AnalyzeResponse {
   avoidColors: string[];
 }
 
+type AiEngine = "auto" | "openrouter" | "gemini" | "mock";
+
 // ---------------------------------------------------------------------------
-// Mock result (used when GEMINI_API_KEY is not set)
+// Mock result
 // ---------------------------------------------------------------------------
 
 function generateMockResult(
@@ -219,6 +222,240 @@ You MUST respond with valid JSON only (no markdown, no code fences). Use this ex
 }
 
 // ---------------------------------------------------------------------------
+// OpenRouter Vision call
+// ---------------------------------------------------------------------------
+
+async function analyzeWithOpenRouter(
+  imageBase64: string,
+  mimeType: string,
+  roomType: string,
+  compassDirection: string
+): Promise<AnalyzeResponse> {
+  const apiKey = process.env.OPENROUTER_API_KEY;
+
+  if (!apiKey) {
+    throw new Error("OPENROUTER_API_KEY is not configured.");
+  }
+
+  const systemPrompt = `You are a professional Feng Shui consultant with over 20 years of experience.
+
+Analyze the room in the provided image based on these 9 dimensions:
+1. Command Position
+2. Entrance Energy
+3. Five Elements (wood, fire, earth, metal, water)
+4. Lighting
+5. Color Harmony
+6. Clutter
+7. Furniture Layout
+8. Wealth Area
+9. Productivity Area
+
+Room type: ${roomType}
+Compass direction (main entrance faces): ${compassDirection}
+
+You MUST respond with valid JSON only (no markdown, no code fences). Use this exact structure:
+{
+  "score": <number 0-100>,
+  "energyStatus": "<string describing overall energy>",
+  "dominantElements": {
+    "wood": <number 0-100>,
+    "fire": <number 0-100>,
+    "earth": <number 0-100>,
+    "metal": <number 0-100>,
+    "water": <number 0-100>
+  },
+  "strengths": ["<string>", ...],
+  "weaknesses": ["<string>", ...],
+  "recommendations": ["<string>", ...],
+  "luckyColors": ["<hex color>", ...],
+  "avoidColors": ["<hex color>", ...]
+}`;
+
+  const model = process.env.OPENROUTER_MODEL || "openai/gpt-4o";
+
+  console.log("[OpenRouter Model]", model);
+
+  const response = await fetch(
+    "https://openrouter.ai/api/v1/chat/completions",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+        "HTTP-Referer": process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000",
+        "X-Title": "FengSpace AI",
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          {
+            role: "system",
+            content: systemPrompt,
+          },
+          {
+            role: "user",
+            content: [
+              {
+                type: "text",
+                text: `Analyze this ${roomType} facing ${compassDirection} for Feng Shui.`,
+              },
+              {
+                type: "image_url",
+                image_url: {
+                  url: `data:${mimeType};base64,${imageBase64}`,
+                },
+              },
+            ],
+          },
+        ],
+        max_tokens: 2000,
+        temperature: 0.3,
+      }),
+    }
+  );
+
+  if (!response.ok) {
+    const errorBody = await response.text();
+    throw new Error(
+      `OpenRouter API error (${response.status}): ${errorBody}`
+    );
+  }
+
+  const data = await response.json();
+  const content = data.choices?.[0]?.message?.content;
+
+  if (!content) {
+    throw new Error("OpenRouter returned an empty response.");
+  }
+
+  // Clean potential markdown code fences from the response
+  const cleaned = content
+    .replace(/```json\s*/gi, "")
+    .replace(/```\s*$/g, "")
+    .trim();
+
+  const result: AnalyzeResponse = JSON.parse(cleaned);
+
+  if (typeof result.score !== "number") {
+    throw new Error("AI response missing 'score' field.");
+  }
+
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// Image helper
+// ---------------------------------------------------------------------------
+
+async function readImageAsBase64(
+  imageUrl: string
+): Promise<{ base64: string; mimeType: string }> {
+  const imagePath = path.join(process.cwd(), "public", imageUrl);
+  const imageBuffer = await readFile(imagePath);
+  const base64 = imageBuffer.toString("base64");
+
+  const ext = path.extname(imageUrl).toLowerCase();
+  const mimeMap: Record<string, string> = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+  };
+  const mimeType = mimeMap[ext] || "image/jpeg";
+
+  return { base64, mimeType };
+}
+
+// ---------------------------------------------------------------------------
+// Engine routing
+// ---------------------------------------------------------------------------
+
+async function analyzeWithEngine(
+  engine: AiEngine,
+  imageBase64: string,
+  mimeType: string,
+  roomType: string,
+  compassDirection: string
+): Promise<{ result: AnalyzeResponse; usedEngine: string }> {
+  switch (engine) {
+    case "openrouter": {
+      console.log("[ANALYZE] Using OpenRouter Vision (forced)...");
+      const result = await analyzeWithOpenRouter(
+        imageBase64,
+        mimeType,
+        roomType,
+        compassDirection
+      );
+      return { result, usedEngine: "openrouter" };
+    }
+
+    case "gemini": {
+      console.log("[ANALYZE] Using Gemini Vision (forced)...");
+      const result = await analyzeWithGemini(
+        imageBase64,
+        mimeType,
+        roomType,
+        compassDirection
+      );
+      return { result, usedEngine: "gemini" };
+    }
+
+    case "mock": {
+      console.log("[ANALYZE] Using Mock (forced)...");
+      return {
+        result: generateMockResult(roomType, compassDirection),
+        usedEngine: "mock",
+      };
+    }
+
+    case "auto":
+    default: {
+      // Auto: Try OpenRouter first, then Gemini, then Mock
+      const hasOpenRouter = !!process.env.OPENROUTER_API_KEY;
+      const hasGemini = !!process.env.GEMINI_API_KEY;
+
+      if (hasOpenRouter) {
+        try {
+          console.log("[ANALYZE] Auto: trying OpenRouter...");
+          const result = await analyzeWithOpenRouter(
+            imageBase64,
+            mimeType,
+            roomType,
+            compassDirection
+          );
+          console.log("[ANALYZE] Auto: OpenRouter succeeded");
+          return { result, usedEngine: "openrouter" };
+        } catch (err) {
+          console.warn("[ANALYZE] Auto: OpenRouter failed:", err);
+        }
+      }
+
+      if (hasGemini) {
+        try {
+          console.log("[ANALYZE] Auto: trying Gemini...");
+          const result = await analyzeWithGemini(
+            imageBase64,
+            mimeType,
+            roomType,
+            compassDirection
+          );
+          console.log("[ANALYZE] Auto: Gemini succeeded");
+          return { result, usedEngine: "gemini" };
+        } catch (err) {
+          console.warn("[ANALYZE] Auto: Gemini failed:", err);
+        }
+      }
+
+      console.log("[ANALYZE] Auto: falling back to Mock");
+      return {
+        result: generateMockResult(roomType, compassDirection),
+        usedEngine: "mock",
+      };
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // POST /api/analyze
 // ---------------------------------------------------------------------------
 
@@ -247,50 +484,40 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const hasGeminiKey = !!process.env.GEMINI_API_KEY;
+    // 3. Determine engine
+    const requestedEngine: AiEngine =
+      (body.aiEngine as AiEngine) || "auto";
 
-    let result: AnalyzeResponse;
+    // 4. Read image
+    const { base64: imageBase64, mimeType } = await readImageAsBase64(
+      body.imageUrl
+    );
 
-    if (hasGeminiKey) {
-      // 3a. Read the local image and convert to base64
-      const imagePath = path.join(process.cwd(), "public", body.imageUrl);
-      const imageBuffer = await readFile(imagePath);
-      const imageBase64 = imageBuffer.toString("base64");
+    // 5. Run analysis with the selected engine
+    const { result, usedEngine } = await analyzeWithEngine(
+      requestedEngine,
+      imageBase64,
+      mimeType,
+      body.roomType,
+      body.compassDirection
+    );
 
-      // Determine MIME type from file extension
-      const ext = path.extname(body.imageUrl).toLowerCase();
-      const mimeMap: Record<string, string> = {
-        ".jpg": "image/jpeg",
-        ".jpeg": "image/jpeg",
-        ".png": "image/png",
-        ".webp": "image/webp",
-      };
-      const mimeType = mimeMap[ext] || "image/jpeg";
+    console.log(
+      "[ANALYZE] Analysis complete:",
+      result.score,
+      "(engine:",
+      usedEngine,
+      ")"
+    );
 
-      // 3b. Call Gemini Vision
-      console.log("[ANALYZE] Calling Gemini Vision API...");
-      result = await analyzeWithGemini(
-        imageBase64,
-        mimeType,
-        body.roomType,
-        body.compassDirection
-      );
-      console.log("[ANALYZE] Gemini analysis complete:", result.score);
-    } else {
-      // 4. No API key — return mock data
-      console.log(
-        "[ANALYZE] No GEMINI_API_KEY set. Returning mock result."
-      );
-      result = generateMockResult(body.roomType, body.compassDirection);
-    }
-
-    // 5. Save analysis to database
+    // 6. Save analysis to database
     const analysis = await prisma.analysis.create({
       data: {
         userId: session.user.id,
         roomType: body.roomType,
         compassDirection: body.compassDirection,
         imageUrl: body.imageUrl,
+        aiEngine: usedEngine,
         score: result.score,
         resultJson: JSON.parse(JSON.stringify(result)),
       },
@@ -298,7 +525,7 @@ export async function POST(request: NextRequest) {
 
     console.log("[ANALYZE] Saved analysis:", analysis.id);
 
-    // 6. Log usage
+    // 7. Log usage
     await prisma.usageLog.create({
       data: {
         userId: session.user.id,
@@ -310,6 +537,7 @@ export async function POST(request: NextRequest) {
       success: true,
       analysisId: analysis.id,
       data: result,
+      aiEngine: usedEngine,
     });
   } catch (err) {
     console.error("[ANALYZE] Error:", err);

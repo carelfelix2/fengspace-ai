@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { UploadZone } from "@/components/analyze/upload-zone";
 import { RoomTypeSelect } from "@/components/analyze/room-type-select";
 import { CompassDirectionSelect } from "@/components/analyze/compass-direction-select";
+import { AiEngineSelect } from "@/components/analyze/ai-engine-select";
 import {
   ArrowLeft,
   Sparkles,
@@ -31,6 +32,7 @@ export default function AnalyzePage() {
   const [file, setFile] = useState<File | null>(null);
   const [roomType, setRoomType] = useState("");
   const [compassDirection, setCompassDirection] = useState("");
+  const [aiEngine, setAiEngine] = useState("auto");
   const [phase, setPhase] = useState<SubmitPhase>("idle");
   const [error, setError] = useState<string | null>(null);
 
@@ -87,6 +89,7 @@ export default function AnalyzePage() {
           imageUrl,
           roomType,
           compassDirection,
+          aiEngine,
         }),
       });
 
@@ -108,7 +111,7 @@ export default function AnalyzePage() {
       setPhase("error");
       console.error("[ANALYZE] Error:", err);
     }
-  }, [file, roomType, compassDirection, router]);
+  }, [file, roomType, compassDirection, aiEngine, router]);
 
   const isFormValid = file && roomType && compassDirection;
   const isBusy = phase === "uploading" || phase === "analyzing";
@@ -232,6 +235,9 @@ export default function AnalyzePage() {
               value={compassDirection}
               onChange={setCompassDirection}
             />
+
+            {/* AI Engine */}
+            <AiEngineSelect value={aiEngine} onChange={setAiEngine} />
 
             {/* Phase indicator (uploading / analyzing / done) */}
             {renderPhaseIndicator()}
